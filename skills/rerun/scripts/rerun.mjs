@@ -365,6 +365,7 @@ if (cmd === 'open') {
   for (const st of plan.steps) log(`launch ${formatStep(st)}`);
   for (const r of runPlan(plan, { env: cleanEnv() })) {
     if (!r.ok) { console.log(`Could not run ${r.step.file}: ${r.error}`); process.exitCode = 1; }
+    else if (r.fallback) log(`fallback ${formatStep(r.step.fallback)}`);
   }
   const t0 = Date.now();
   for (const c of chosen) {

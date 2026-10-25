@@ -48,30 +48,50 @@ test('tmux steps wait for each other: new-window only after new-session finished
   } finally { sb.cleanup(); }
 });
 
-test('real tmux resumes two sessions in one detached session', { skip: !hasTmux && 'tmux not installed' }, async () => {
+// Real tmux on a private socket. Each fake session logs to its own file (they run at the same time), and the
+// test polls with a deadline instead of assuming tmux is done when the CLI returns.
+async function realTmux(keepShell) {
   const sb = sandbox();
-  const socket = `rerun-test-${process.pid}`;
+  const socket = `rerun-test-${process.pid}-${keepShell ? 'shell' : 'exit'}`;
+  const tmux = (...args) => {
+    try { return execFileSync('tmux', ['-L', socket, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 }); } catch { return null; }
+  };
   try {
     const [a, b] = twoSessions(sb);
     const stub = stubClaude(sb.dir);
-    // the stub writes one log; give each session its own by wrapping it
-    const wrapper = path.join(sb.dir, 'claude-wrapper');
-    fs.writeFileSync(wrapper, `#!/bin/sh\n'${stub.cmd}' "$@"\ncp '${stub.log}' '${stub.log}.'"$2"\n`, { mode: 0o755 });
-    const r = sb.run(['open', '--all', '--launcher', 'tmux', '--no-wait'], {
-      extraEnv: { RERUN_CLAUDE: wrapper, RERUN_TMUX_SOCKET: socket, RERUN_KEEP_SHELL: '0', CLAUDE_CODE_CHILD_SESSION: '1' },
-    });
-    assert.equal(r.code, 0, r.out + r.err);
-    assert.match(r.out, new RegExp(`tmux -L ${socket} attach -t rerun`));
     const logOf = id => `${stub.log}.${id}`;
-    const done = () => [a.id, b.id].every(id => { try { return fs.readFileSync(logOf(id), 'utf8').includes('FORCE='); } catch { return false; } });
-    for (let i = 0; i < 100 && !done(); i++) await new Promise(res => setTimeout(res, 100));
-    const la = fs.readFileSync(logOf(a.id), 'utf8');
-    const lb = fs.readFileSync(logOf(b.id), 'utf8');
-    assert.match(la, new RegExp(`ARGS=--resume ${a.id} rerun: this session was restored after a crash`));
-    assert.match(lb, new RegExp(`ARGS=--resume ${b.id} rerun: this session was restored after a crash`));
-    for (const l of [la, lb]) { assert.match(l, /CHILD=\[\]/); assert.match(l, /FORCE=\[1\]/); }
+    // The launch script runs: claude --resume <id> [prompt], so $2 is the session id.
+    const wrapper = path.join(sb.dir, 'claude-wrapper');
+    fs.writeFileSync(wrapper, `#!/bin/sh\nSTUB_LOG='${stub.log}.'"$2" exec '${stub.cmd}' "$@"\n`, { mode: 0o755 });
+    const r = sb.run(['open', '--all', '--launcher', 'tmux', '--no-wait'], {
+      extraEnv: { RERUN_CLAUDE: wrapper, RERUN_TMUX_SOCKET: socket, RERUN_KEEP_SHELL: keepShell ? '1' : '0', CLAUDE_CODE_CHILD_SESSION: '1' },
+    });
+    const read = id => { try { return fs.readFileSync(logOf(id), 'utf8'); } catch { return ''; } };
+    const windows = () => (tmux('list-windows', '-t', 'rerun', '-F', '#{window_name}') || '').split('\n').filter(Boolean);
+    const diag = () => [
+      '', `rerun exit code: ${r.code}`, `stdout: ${r.out}`, `stderr: ${r.err}`, `tmux windows: ${JSON.stringify(windows())}`,
+      `log a: ${JSON.stringify(read(a.id))}`, `log b: ${JSON.stringify(read(b.id))}`, `files: ${fs.readdirSync(sb.dir).join(', ')}`,
+    ].join('\n');
+    assert.equal(r.code, 0, diag());
+    assert.match(r.out, new RegExp(`tmux -L ${socket} attach -t rerun`));
+    const done = () => [a.id, b.id].every(id => read(id).includes('FORCE='));
+    // With a shell kept, both windows stay open; without one, each closes as soon as the fake claude exits.
+    const settled = () => done() && (!keepShell || windows().length === 2);
+    const deadline = Date.now() + 20000;
+    while (!settled() && Date.now() < deadline) await new Promise(res => setTimeout(res, 100));
+    assert.ok(settled(), 'tmux did not run both sessions within 20 s' + diag());
+    for (const s of [a, b]) {
+      const l = read(s.id);
+      assert.match(l, new RegExp(`ARGS=--resume ${s.id} rerun: this session was restored after a crash`), diag());
+      assert.match(l, /CHILD=\[\]/);
+      assert.match(l, /FORCE=\[1\]/);
+    }
   } finally {
-    try { execFileSync('tmux', ['-L', socket, 'kill-server'], { stdio: 'ignore' }); } catch { /* already gone */ }
+    tmux('kill-server');
     sb.cleanup();
   }
-});
+}
+
+test('real tmux resumes two sessions in one detached session', { skip: !hasTmux && 'tmux not installed' }, () => realTmux(true));
+
+test('real tmux: the second window still opens when the first one already exited (no shell kept)', { skip: !hasTmux && 'tmux not installed' }, () => realTmux(false));

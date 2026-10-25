@@ -128,10 +128,25 @@ test('runPlan runs steps one after another and waits for each', () => {
     running++;
     log.push(`${args[0]} running=${running}`);
     running--;
-    return { status: args[0] === 'new-window' ? 1 : 0 };
+    // Only the first call succeeds: the second window fails, and so does its fallback.
+    return { status: log.length === 1 ? 0 : 1 };
   };
   const res = runPlan(p, { run });
-  assert.deepEqual(log, ['new-session running=1', 'new-window running=1']);
+  assert.deepEqual(log, ['new-session running=1', 'new-window running=1', 'new-session running=1']);
   assert.deepEqual(res.map(r => r.ok), [true, false]);
   assert.equal(res[1].error, 'exit code 1');
+});
+
+test('tmux: a window added after the session already ended recreates the session', () => {
+  const p = buildPlan(items, { ...opts, launcher: 'tmux', tmuxSocket: 'test-sock' });
+  assert.equal(p.steps[0].fallback, undefined);
+  assert.deepEqual(p.steps[1].fallback.args.slice(0, 6), ['-L', 'test-sock', 'new-session', '-d', '-s', 'rerun']);
+  assert.equal(p.steps[1].fallback.args.at(-1), p.steps[1].args.at(-1));
+  const calls = [];
+  // The first window's command exited at once and took the session with it: new-window finds no server.
+  const res = runPlan(p, { run: (file, args) => { calls.push(args[2]); return { status: args[2] === 'new-window' ? 1 : 0 }; } });
+  assert.deepEqual(calls, ['new-session', 'new-window', 'new-session']);
+  assert.deepEqual(res.map(r => [r.ok, !!r.fallback]), [[true, false], [true, true]]);
+  const inside = buildPlan(items, { ...opts, launcher: 'tmux', insideTmux: true });
+  assert.ok(inside.steps.every(s => !s.fallback), 'inside tmux the current session cannot be recreated');
 });

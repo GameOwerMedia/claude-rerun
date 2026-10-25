@@ -121,7 +121,14 @@ export function buildPlan(items, opts) {
         const title = cleanTitle(s.item.title);
         if (inCurrent) steps.push({ file: 'tmux', args: [...base, 'new-window', '-n', title, '-c', s.item.cwd, run] });
         else if (!exists) { steps.push({ file: 'tmux', args: [...base, 'new-session', '-d', '-s', S, '-n', title, '-c', s.item.cwd, run] }); exists = true; }
-        else steps.push({ file: 'tmux', args: [...base, 'new-window', '-t', `${S}:`, '-n', title, '-c', s.item.cwd, run] });
+        else {
+          // A window whose command ends closes, and the last one closing ends the session (and the server).
+          // If that already happened, the next window recreates the session instead of failing.
+          steps.push({
+            file: 'tmux', args: [...base, 'new-window', '-t', `${S}:`, '-n', title, '-c', s.item.cwd, run],
+            fallback: { file: 'tmux', args: [...base, 'new-session', '-d', '-s', S, '-n', title, '-c', s.item.cwd, run] },
+          });
+        }
       }
       if (!inCurrent) notes.push(`Attach with: tmux ${opts.tmuxSocket ? `-L ${opts.tmuxSocket} ` : ''}attach -t ${S}`);
       break;
@@ -157,13 +164,20 @@ export function buildPlan(items, opts) {
 
 // Runs the steps one after another and waits for each to exit. This matters for tmux, where every
 // `new-window -t rerun:` needs the session created by the preceding `new-session`, and it keeps tab order stable.
+// A failed step with a `fallback` runs the fallback once; the step counts as done if the fallback succeeds.
 // All supported launchers return as soon as the tab or window exists, so waiting does not block on Claude.
 export function runPlan(plan, { env = process.env, run = spawnSync, timeout = 30000 } = {}) {
+  const exec = st => {
+    const r = run(st.file, st.args, { env, stdio: 'ignore', timeout, windowsHide: false, windowsVerbatimArguments: !!st.verbatim });
+    const ok = !r.error && r.status === 0;
+    return { ok, error: r.error ? r.error.message : ok ? null : `exit code ${r.status}` };
+  };
   const results = [];
   for (const step of plan.steps) {
-    const r = run(step.file, step.args, { env, stdio: 'ignore', timeout, windowsHide: false, windowsVerbatimArguments: !!step.verbatim });
-    const ok = !r.error && r.status === 0;
-    results.push({ step, ok, error: r.error ? r.error.message : ok ? null : `exit code ${r.status}` });
+    let r = exec(step);
+    // A step may name a fallback (tmux: recreate a session that ended before its next window was added).
+    if (!r.ok && step.fallback) { const f = exec(step.fallback); if (f.ok) r = { ...f, fallback: true }; }
+    results.push({ step, ...r });
   }
   return results;
 }

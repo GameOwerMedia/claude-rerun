@@ -92,7 +92,9 @@ export function stubClaude(dir) {
   const p = path.join(dir, 'stub-claude');
   fs.writeFileSync(p, [
     '#!/bin/sh',
-    `{ echo "ARGS=$*"; echo "CWD=$(pwd)"; echo "CHILD=[\${CLAUDE_CODE_CHILD_SESSION:-}]"; echo "CLAUDECODE=[\${CLAUDECODE:-}]"; echo "FORCE=[\${CLAUDE_CODE_FORCE_SESSION_PERSISTENCE:-}]"; } > '${log}'`,
+    // STUB_LOG gives each of several sessions started at once its own log (they run concurrently).
+    `log=\${STUB_LOG:-'${log}'}`,
+    `{ echo "ARGS=$*"; echo "CWD=$(pwd)"; echo "CHILD=[\${CLAUDE_CODE_CHILD_SESSION:-}]"; echo "CLAUDECODE=[\${CLAUDECODE:-}]"; echo "FORCE=[\${CLAUDE_CODE_FORCE_SESSION_PERSISTENCE:-}]"; } > "$log"`,
   ].join('\n') + '\n', { mode: 0o755 });
   return { cmd: p, log };
 }
