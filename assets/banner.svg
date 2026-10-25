@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>rerun: bring Claude Code sessions back after a crash</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b2130"/>
+      <stop offset="1" stop-color="#0e1118"/>
+    </linearGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#d97757" stop-opacity="0"/>
+      <stop offset="1" stop-color="#d97757" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="400" rx="20" fill="url(#bg)"/>
+
+  <!-- wordmark -->
+  <g transform="translate(84 112) scale(0.22)">
+    <path d="M 384 256 A 128 128 0 1 1 346.5 165.5" fill="none" stroke="#d97757" stroke-width="34" stroke-linecap="round"/>
+    <path d="M 371 129 L 384 203 L 310 190 Z" fill="#d97757" stroke="#d97757" stroke-width="8" stroke-linejoin="round"/>
+    <path d="M 200 214 L 248 256 L 200 298" fill="none" stroke="#e8e6df" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="266" y1="304" x2="318" y2="304" stroke="#e8e6df" stroke-width="26" stroke-linecap="round"/>
+  </g>
+  <text x="210" y="190" font-size="84" font-weight="700" fill="#f0eee8" letter-spacing="-2">rerun</text>
+  <text x="84" y="252" font-size="28" fill="#c9cdd6">Bring Claude Code sessions back after a crash,</text>
+  <text x="84" y="290" font-size="28" fill="#c9cdd6">with their full history, and let them finish the work.</text>
+  <text x="84" y="344" font-size="18" fill="#8b93a3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">/rerun  ·  Windows Terminal  ·  tmux  ·  Terminal.app  ·  iTerm  ·  GNOME Terminal</text>
+
+  <!-- tabs: before (dim, cut) and after (restored) -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
+    <g opacity="0.45">
+      <rect x="820" y="70" width="170" height="34" rx="7" fill="#2a3142"/>
+      <text x="836" y="92" fill="#9aa3b5">acme-shop</text>
+      <rect x="820" y="116" width="170" height="34" rx="7" fill="#2a3142"/>
+      <text x="836" y="138" fill="#9aa3b5">my-app</text>
+      <rect x="820" y="162" width="170" height="34" rx="7" fill="#2a3142"/>
+      <text x="836" y="184" fill="#9aa3b5">docs-site</text>
+      <line x1="812" y1="210" x2="1000" y2="56" stroke="#ff7b72" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <path d="M 1004 133 L 1044 133" stroke="url(#fade)" stroke-width="4" stroke-linecap="round"/>
+    <path d="M 1038 125 L 1050 133 L 1038 141" fill="none" stroke="#d97757" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="1060" y="70" width="170" height="34" rx="7" fill="#2f3a52" stroke="#d97757" stroke-width="1.5"/>
+    <circle cx="1078" cy="87" r="5" fill="#3fb950"/>
+    <text x="1092" y="92" fill="#e6edf3">acme-shop</text>
+    <rect x="1060" y="116" width="170" height="34" rx="7" fill="#2f3a52" stroke="#d97757" stroke-width="1.5"/>
+    <circle cx="1078" cy="133" r="5" fill="#3fb950"/>
+    <text x="1092" y="138" fill="#e6edf3">my-app</text>
+    <rect x="1060" y="162" width="170" height="34" rx="7" fill="#2f3a52" stroke="#d97757" stroke-width="1.5"/>
+    <circle cx="1078" cy="179" r="5" fill="#3fb950"/>
+    <text x="1092" y="184" fill="#e6edf3">docs-site</text>
+    <text x="1060" y="232" fill="#8b93a3" font-size="13">claude --resume &lt;id&gt;</text>
+    <text x="1060" y="252" fill="#8b93a3" font-size="13">"Read the note, continue."</text>
+  </g>
+</svg>

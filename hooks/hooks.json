@@ -1,0 +1,27 @@
+{
+  "description": "rerun: keep a registry of open interactive Claude Code sessions so they can be resumed after a crash.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/rerun/scripts/rerun.mjs\" hook-start",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/rerun/scripts/rerun.mjs\" hook-end",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

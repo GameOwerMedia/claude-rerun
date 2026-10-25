@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>rerun</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1d2433"/>
+      <stop offset="1" stop-color="#10141d"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- circular restore arrow -->
+  <path d="M 384 256 A 128 128 0 1 1 346.5 165.5" fill="none" stroke="#d97757" stroke-width="34" stroke-linecap="round"/>
+  <path d="M 371 129 L 384 203 L 310 190 Z" fill="#d97757" stroke="#d97757" stroke-width="8" stroke-linejoin="round"/>
+  <!-- terminal prompt -->
+  <path d="M 200 214 L 248 256 L 200 298" fill="none" stroke="#e8e6df" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="266" y1="304" x2="318" y2="304" stroke="#e8e6df" stroke-width="26" stroke-linecap="round"/>
+</svg>

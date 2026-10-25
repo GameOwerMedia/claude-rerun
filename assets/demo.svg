@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1256" viewBox="0 0 1000 1256">
+  <title>rerun list and open --dry-run on two example projects</title>
+  <style>
+    text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; white-space: pre; }
+    .txt { fill: #c9d1d9; } .cmd { fill: #7ee787; font-weight: 600; } .head { fill: #f0f6fc; font-weight: 600; }
+    .bad { fill: #ff7b72; } .run { fill: #e5876a; }
+  </style>
+  <rect width="1000" height="1256" rx="12" fill="#0d1117"/>
+  <rect width="1000" height="30" rx="12" fill="#161b22"/>
+  <rect y="18" width="1000" height="12" fill="#161b22"/>
+  <circle cx="20" cy="15" r="6" fill="#ff5f57"/><circle cx="40" cy="15" r="6" fill="#febc2e"/><circle cx="60" cy="15" r="6" fill="#28c840"/>
+  <text x="500" y="20" text-anchor="middle" class="txt" style="font-size:12px;fill:#8b949e">~ rerun</text>
+  <text x="22" y="46" class="cmd">$ rerun list</text>
+  <text x="22" y="64" class="txt">Machine started 2026-03-14 09:02   free RAM 21.4 of 32 GB   running sessions 1</text>
+  <text x="22" y="82" class="txt"></text>
+  <text x="22" y="100" class="txt">To resume: 2</text>
+  <text x="22" y="118" class="txt"></text>
+  <text x="22" y="136" class="head">* Fix flaky login test</text>
+  <text x="22" y="154" class="txt">  id 7b10d4aa-…   last active 2026-03-14 08:41   transcript 3 MB   registry: machine restarted (power loss …</text>
+  <text x="22" y="172" class="txt">  directory /home/dev/my-app</text>
+  <text x="22" y="190" class="txt">  state: was waiting for your input</text>
+  <text x="22" y="208" class="txt">  last prompt: Find out why the login test fails on CI</text>
+  <text x="22" y="226" class="txt"></text>
+  <text x="22" y="244" class="head">* Checkout page</text>
+  <text x="22" y="262" class="txt">  id a3f9c2e1-…   last active 2026-03-14 08:41   transcript 3 MB   registry: machine restarted (power loss …</text>
+  <text x="22" y="280" class="txt">  directory /home/dev/acme-shop</text>
+  <text x="22" y="298" class="txt">  state: interrupted while a tool was running  [Write: {"file_path":"/home/dev/acme-shop/checkout.json","co…</text>
+  <text x="22" y="316" class="txt">  last prompt: Add a checkout page with a summary step</text>
+  <text x="22" y="334" class="txt">  repo /home/dev/acme-shop (main): 2 uncommitted change(s)</text>
+  <text x="22" y="352" class="bad">  files written in the last hour: 1, PROBLEMS:</text>
+  <text x="22" y="370" class="bad">    DAMAGED: invalid JSON: /home/dev/acme-shop/checkout.json</text>
+  <text x="22" y="388" class="txt"></text>
+  <text x="22" y="406" class="cmd">$ rerun open --all --launcher tmux --dry-run</text>
+  <text x="22" y="424" class="txt">Dry run (launcher: tmux). Nothing is written, started or changed.</text>
+  <text x="22" y="442" class="txt"></text>
+  <text x="22" y="460" class="txt">- Fix flaky login test (7b10d4aa-…) in /home/dev/my-app</text>
+  <text x="22" y="478" class="txt">- Checkout page (a3f9c2e1-…) in /home/dev/acme-shop, with a continue note</text>
+  <text x="22" y="496" class="txt"></text>
+  <text x="22" y="514" class="head">--- note /home/dev/.claude/rerun/notes/a3f9c2e1-….md</text>
+  <text x="22" y="532" class="txt"># rerun: resuming after an unclean shutdown</text>
+  <text x="22" y="550" class="txt"></text>
+  <text x="22" y="568" class="txt">This session ("Checkout page") was cut off: machine restarted (power loss or hard reset). Last activity 202…</text>
+  <text x="22" y="586" class="txt">State when it stopped: **interrupted while a tool was running**.</text>
+  <text x="22" y="604" class="txt"></text>
+  <text x="22" y="622" class="txt">A tool call had no result. It may or may not have run: check its effect before repeating it.</text>
+  <text x="22" y="640" class="txt"></text>
+  <text x="22" y="658" class="txt">```</text>
+  <text x="22" y="676" class="txt">Write: {"file_path":"/home/dev/acme-shop/checkout.json","content":"{"}</text>
+  <text x="22" y="694" class="txt">```</text>
+  <text x="22" y="712" class="txt"></text>
+  <text x="22" y="730" class="txt">## Files written in the last hour</text>
+  <text x="22" y="748" class="bad">- DAMAGED: invalid JSON: `/home/dev/acme-shop/checkout.json`</text>
+  <text x="22" y="766" class="txt"></text>
+  <text x="22" y="784" class="txt">## Repositories</text>
+  <text x="22" y="802" class="txt">- `/home/dev/acme-shop` (main): 2 uncommitted change(s)</text>
+  <text x="22" y="820" class="txt"></text>
+  <text x="22" y="838" class="txt">**First repair the empty or damaged files** (git, a backup, or the content from this conversation).</text>
+  <text x="22" y="856" class="txt">Check whether the last step completed, tell the user in two or three sentences where the work stopped, then…</text>
+  <text x="22" y="874" class="txt">Servers, watchers and background jobs started earlier in this session are not running any more; restart onl…</text>
+  <text x="22" y="892" class="txt"></text>
+  <text x="22" y="910" class="txt"></text>
+  <text x="22" y="928" class="head">--- script /home/dev/.claude/rerun/launch/7b10d4aa-….sh</text>
+  <text x="22" y="946" class="txt">#!/bin/sh</text>
+  <text x="22" y="964" class="txt"># Generated by rerun: resume one Claude Code session with a clean environment. Safe to delete.</text>
+  <text x="22" y="982" class="txt">cd '/home/dev/my-app' || exit 1</text>
+  <text x="22" y="1000" class="txt">unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SESSION_ATTENDED CLAUDE_CODE_…</text>
+  <text x="22" y="1018" class="txt">CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1; export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE</text>
+  <text x="22" y="1036" class="txt">'claude' --resume '7b10d4aa-…'</text>
+  <text x="22" y="1054" class="txt">exec "${SHELL:-/bin/sh}"</text>
+  <text x="22" y="1072" class="txt"></text>
+  <text x="22" y="1090" class="txt"></text>
+  <text x="22" y="1108" class="head">--- script /home/dev/.claude/rerun/launch/a3f9c2e1-….sh</text>
+  <text x="22" y="1126" class="txt">  (same as above for the second session)</text>
+  <text x="22" y="1144" class="head">--- commands</text>
+  <text x="22" y="1162" class="run">tmux new-session -d -s rerun -n "Fix flaky login test" -c "/home/dev/my-app" "sh '/home/dev/.claude/rerun/l…</text>
+  <text x="22" y="1180" class="run">tmux new-window -t rerun: -n "Checkout page" -c "/home/dev/acme-shop" "sh '/home/dev/.claude/rerun/launch/a…</text>
+  <text x="22" y="1198" class="txt">Attach with: tmux attach -t rerun</text>
+  <text x="22" y="1216" class="txt"></text>
+</svg>

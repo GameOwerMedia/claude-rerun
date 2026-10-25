@@ -1,0 +1,23 @@
+{
+  "name": "rerun",
+  "owner": {
+    "name": "OverJK",
+    "url": "https://github.com/GameOwerMedia"
+  },
+  "metadata": {
+    "description": "rerun: restore Claude Code sessions after a crash.",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "rerun",
+      "source": "./",
+      "description": "Bring Claude Code sessions back after a power loss or crash: full history, a file damage report, and a note telling interrupted sessions to continue.",
+      "version": "0.1.0",
+      "author": { "name": "OverJK" },
+      "license": "MIT",
+      "keywords": ["claude-code", "skill", "hooks", "session", "resume", "crash-recovery"],
+      "category": "productivity"
+    }
+  ]
+}
