@@ -21,10 +21,14 @@ export function sandbox() {
   for (const d of [claude, home, work]) fs.mkdirSync(d, { recursive: true });
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^(CLAUDE|RERUN_|TMUX)/i.test(k)) delete env[k];
-  Object.assign(env, { CLAUDE_CONFIG_DIR: claude, HOME: home, USERPROFILE: home });
+  // The process list is injected (empty by default): fast, and independent of what runs on the test machine.
+  const procFile = path.join(dir, 'processes.json');
+  fs.writeFileSync(procFile, '[]');
+  Object.assign(env, { CLAUDE_CONFIG_DIR: claude, HOME: home, USERPROFILE: home, RERUN_PROCESSES_FILE: procFile });
   const sb = {
     dir, claude, home, work, env,
     registry: path.join(claude, 'rerun', 'registry'),
+    processes(list) { fs.writeFileSync(procFile, JSON.stringify(list)); },
     run(args, { input = '', extraEnv = {} } = {}) {
       const r = spawnSync(process.execPath, [CLI, ...args], { input, env: { ...env, ...extraEnv }, encoding: 'utf8', timeout: 120000 });
       return { code: r.status, out: r.stdout, err: r.stderr };

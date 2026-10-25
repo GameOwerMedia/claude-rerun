@@ -4,6 +4,7 @@
 // side effects, so `--dry-run` can print exactly what would run.
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { INHERITED_VARS } from './config.mjs';
 
 export const LAUNCHERS = ['wt', 'cmd', 'tmux', 'terminal', 'iterm', 'gnome', 'print'];
@@ -97,7 +98,10 @@ export function buildPlan(items, opts) {
       const args = ['-w', 'new'];
       scripts.forEach((s, i) => {
         if (i) args.push(';');
-        args.push('new-tab', '--title', cleanTitle(s.item.title), '-d', s.item.cwd, 'cmd', keep, s.path);
+        // wt treats ';' as a command separator even inside an argument. The script changes directory itself,
+        // so a directory containing ';' is simply not passed to wt.
+        const dir = s.item.cwd.includes(';') ? [] : ['-d', s.item.cwd];
+        args.push('new-tab', '--title', cleanTitle(s.item.title), ...dir, 'cmd', keep, s.path);
       });
       steps.push({ file: 'wt.exe', args });
       break;
@@ -151,9 +155,22 @@ export function buildPlan(items, opts) {
   return { launcher, scripts, steps, notes };
 }
 
+// Runs the steps one after another and waits for each to exit. This matters for tmux, where every
+// `new-window -t rerun:` needs the session created by the preceding `new-session`, and it keeps tab order stable.
+// All supported launchers return as soon as the tab or window exists, so waiting does not block on Claude.
+export function runPlan(plan, { env = process.env, run = spawnSync, timeout = 30000 } = {}) {
+  const results = [];
+  for (const step of plan.steps) {
+    const r = run(step.file, step.args, { env, stdio: 'ignore', timeout, windowsHide: false, windowsVerbatimArguments: !!step.verbatim });
+    const ok = !r.error && r.status === 0;
+    results.push({ step, ok, error: r.error ? r.error.message : ok ? null : `exit code ${r.status}` });
+  }
+  return results;
+}
+
 // Human-readable form of a step, for --dry-run and the log.
 export function formatStep(step) {
   if (step.verbatim) return `${step.file} ${step.args.join(' ')}`;
-  const q = a => (/^[A-Za-z0-9_\-./:=@%+,]+$/.test(a) ? a : JSON.stringify(a));
+  const q = a => (/^[A-Za-z0-9_\-./:=@%+,]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`);
   return [step.file, ...step.args.map(q)].join(' ');
 }

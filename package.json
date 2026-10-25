@@ -1,11 +1,11 @@
 {
-  "name": "rerun-claude-code",
+  "name": "claude-rerun",
   "version": "0.1.0",
   "private": true,
   "description": "Bring Claude Code sessions back after a power loss or crash.",
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=18" },
+  "engines": { "node": ">=20" },
   "scripts": {
     "test": "node tests/run.mjs",
     "demo": "node tools/render-demo.mjs"

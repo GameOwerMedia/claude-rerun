@@ -54,8 +54,8 @@ export const INHERITED_VARS = [
   'CLAUDE_CODE_MESSAGING_TOKEN',
   'CLAUDE_CODE_BRIDGE_SESSION_ID',
   'CLAUDE_PID',
-  'CLAUDE_EFFORT',
 ];
+// Not cleared on purpose: user preferences such as CLAUDE_EFFORT or CLAUDE_CONFIG_DIR.
 
 export function cleanEnv(env = process.env) {
   const out = { ...env };

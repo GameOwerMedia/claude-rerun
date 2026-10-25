@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { buildPlan, detectLauncher, cmdScript, shScript, shq, cleanTitle, formatStep } from '../skills/rerun/scripts/lib/launchers.mjs';
+import { buildPlan, detectLauncher, cmdScript, shScript, shq, cleanTitle, formatStep, runPlan } from '../skills/rerun/scripts/lib/launchers.mjs';
 import { INHERITED_VARS } from '../skills/rerun/scripts/lib/config.mjs';
 
 const ID = randomUUID();
@@ -111,4 +111,27 @@ test('auto-detection', () => {
 
 test('formatStep quotes arguments with spaces', () => {
   assert.equal(formatStep({ file: 'tmux', args: ['new-window', '-c', '/a b'] }), 'tmux new-window -c "/a b"');
+});
+
+test('wt: a directory containing ";" is not passed to wt (the script changes directory itself)', () => {
+  const p = buildPlan([{ ...items[1], cwd: '/home/dev/a;b' }], { ...opts, launcher: 'wt' });
+  assert.ok(!p.steps[0].args.includes('-d'));
+  assert.ok(!p.steps[0].args.includes('/home/dev/a;b'));
+  assert.ok(p.scripts[0].content.includes('cd /d "/home/dev/a;b"'));
+});
+
+test('runPlan runs steps one after another and waits for each', () => {
+  const p = buildPlan(items, { ...opts, launcher: 'tmux' });
+  const log = [];
+  let running = 0;
+  const run = (file, args) => {
+    running++;
+    log.push(`${args[0]} running=${running}`);
+    running--;
+    return { status: args[0] === 'new-window' ? 1 : 0 };
+  };
+  const res = runPlan(p, { run });
+  assert.deepEqual(log, ['new-session running=1', 'new-window running=1']);
+  assert.deepEqual(res.map(r => r.ok), [true, false]);
+  assert.equal(res[1].error, 'exit code 1');
 });

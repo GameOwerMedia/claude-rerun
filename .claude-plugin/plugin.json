@@ -6,8 +6,18 @@
     "name": "OverJK",
     "url": "https://github.com/GameOwerMedia"
   },
-  "homepage": "https://github.com/GameOwerMedia/rerun",
-  "repository": "https://github.com/GameOwerMedia/rerun",
+  "homepage": "https://github.com/GameOwerMedia/claude-rerun",
+  "repository": "https://github.com/GameOwerMedia/claude-rerun",
   "license": "MIT",
-  "keywords": ["claude-code", "skill", "hooks", "session", "resume", "crash-recovery", "tmux", "windows-terminal"]
+  "keywords": [
+    "claude-code",
+    "skill",
+    "hooks",
+    "session",
+    "resume",
+    "crash-recovery",
+    "tmux",
+    "windows-terminal"
+  ],
+  "icon": ".claude-plugin/icon.png"
 }

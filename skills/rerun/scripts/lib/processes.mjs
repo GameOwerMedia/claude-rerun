@@ -1,4 +1,5 @@
 // Listing running Claude Code processes. Read-only: rerun never signals or kills a process.
+import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
 const RESUME = /--resume[\s="']+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
@@ -17,7 +18,20 @@ export function isHeadless(cmdline) {
   return /(\s|^)(-p|--print)(\s|$)/.test(cmdline);
 }
 
-export function claudeProcesses() {
+let cache = null;
+
+// One scan per run (the Windows query takes a second or two). RERUN_PROCESSES_FILE replaces the scan with a JSON
+// array of { pid, cmd } objects; the test suite uses it, and it helps when debugging liveness decisions.
+export function claudeProcesses({ fresh = false } = {}) {
+  if (cache && !fresh) return cache;
+  cache = scan();
+  return cache;
+}
+
+function scan() {
+  if (process.env.RERUN_PROCESSES_FILE) {
+    try { return JSON.parse(fs.readFileSync(process.env.RERUN_PROCESSES_FILE, 'utf8')).filter(p => isClaude(p.cmd || '')); } catch { return []; }
+  }
   try {
     if (process.platform === 'win32') {
       const ps = "Get-CimInstance Win32_Process -Filter \"Name='claude.exe' OR Name='node.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";

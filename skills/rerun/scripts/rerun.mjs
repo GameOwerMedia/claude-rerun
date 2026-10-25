@@ -7,21 +7,24 @@
 //
 // Commands:
 //   list   [--json] [--days N] [--window H] [--scan]       sessions to resume, with state and file report
-//   open   <id ...> | --all [--no-continue] [--launcher L] [--dry-run] [--no-wait]
+//   open   <id ...> | --all [--no-continue] [--launcher L] [--dry-run [--verbose]] [--no-wait]
+//   note   <id ...>                                          print the continue note open would give (read-only)
 //   seed                                                     register the sessions running right now
+//   prune                                                    archive stale entries (no transcript, too old)
 //   forget <id ...>                                          archive entries so they are not offered again
+// list, note and open --dry-run are read-only; only open, seed, prune, forget and the hooks write.
 //   hooks                                                    print the settings.json hook snippet (manual install)
 //
 // No model is involved: the script only reads files, the process list and git.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { paths as resolvePaths, settings as resolveSettings, BOOT, UUID, cleanEnv } from './lib/config.mjs';
 import { analyse, checkFile, resumeDir, findTranscript, STATES } from './lib/transcript.mjs';
 import { claudeProcesses, resumedId, isHeadless } from './lib/processes.mjs';
-import { buildPlan, detectLauncher, formatStep, LAUNCHERS } from './lib/launchers.mjs';
+import { buildPlan, detectLauncher, formatStep, runPlan, LAUNCHERS } from './lib/launchers.mjs';
 
 const P = resolvePaths();
 const S = resolveSettings();
@@ -44,6 +47,7 @@ function when(ms) {
 }
 const freeRamGb = () => Math.round(os.freemem() / 2 ** 30 * 10) / 10;
 const fwd = p => p.replace(/\\/g, '/');
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // ---------- hooks: must be fast and print nothing (SessionStart stdout is added to the model's context) ----------
 
@@ -115,7 +119,7 @@ function repoOf(file) {
     const top = git(['-C', dir, 'rev-parse', '--show-toplevel']).trim();
     if (!repoCache.has('#' + top)) {
       const branch = git(['-C', top, 'branch', '--show-current']).trim();
-      const changes = git(['-C', top, 'status', '--porcelain'], 60000).split('\n').filter(Boolean).length;
+      const changes = git(['--no-optional-locks', '-C', top, 'status', '--porcelain'], 60000).split('\n').filter(Boolean).length;
       repoCache.set('#' + top, { top, branch, changes });
     }
     r = repoCache.get('#' + top);
@@ -142,11 +146,14 @@ function withFileReport(c) {
   return c;
 }
 
+// Read-only: entries without a transcript or older than --days are returned as `stale`, never moved.
+// Only `prune` and `forget` change the registry.
 function candidates() {
   const days = Number(option('--days', 3));
   const windowH = Number(option('--window', 3));
   const { live, procs } = liveSessions();
   const out = [];
+  const stale = [];
   const seen = new Set();
 
   // 1. the hook registry
@@ -154,9 +161,9 @@ function candidates() {
     if (live.has(e.id)) continue;
     if (e.reopened && e.reopened > e.start) continue; // reopened by rerun, waiting for the new process to register
     const tr = e.transcript && fs.existsSync(e.transcript) ? e.transcript : findTranscript(P.projects, e.id);
-    if (!tr) { archive(e.id, 'no transcript'); continue; }
+    if (!tr) { stale.push({ id: e.id, why: 'no transcript' }); continue; }
     const a = analyse(tr);
-    if (Date.now() - Math.max(a.lastTs, e.start) > days * 864e5) { archive(e.id, `older than ${days} days`); continue; }
+    if (Date.now() - Math.max(a.lastTs, e.start) > days * 864e5) { stale.push({ id: e.id, why: `older than ${days} days` }); continue; }
     seen.add(e.id);
     out.push({
       id: e.id, origin: 'registry', transcript: tr, cwd: resumeDir(tr, [e.cwd, ...a.cwds].filter(Boolean), os.homedir()),
@@ -189,23 +196,22 @@ function candidates() {
 
   out.forEach(withFileReport);
   out.sort((a, b) => b.lastTs - a.lastTs);
-  return { list: out, live, procs };
+  return { list: out, stale, live, procs };
 }
 
 // ---------- list ----------
 
 if (cmd === 'list') {
-  const { list, live } = candidates();
+  const { list, stale, live } = candidates();
   if (flag('--json')) {
-    console.log(JSON.stringify({ version: VERSION, boot: BOOT, home: P.home, live: [...live], candidates: list }, null, 1));
+    console.log(JSON.stringify({ version: VERSION, boot: BOOT, home: P.home, live: [...live], candidates: list, stale }, null, 1));
     process.exit(0);
   }
   console.log(`Machine started ${when(BOOT)}   free RAM ${freeRamGb()} of ${Math.round(os.totalmem() / 2 ** 30)} GB   running sessions ${live.size}`);
-  if (installedAt() > BOOT) console.log('The registry was installed after the last boot, so candidates come from the transcript heuristic.');
+  if (installedAt() > BOOT) console.log('The registry was installed after the last boot, so candidates also come from the transcript heuristic.');
   // Running sessions that Claude Code did not record: usually a sub-session (inherited marker) with transcript saving off.
-  const records = liveRecords();
   if (fs.existsSync(P.sessions)) {
-    const recorded = new Set(records.map(s => s.pid));
+    const recorded = new Set(liveRecords().map(s => s.pid));
     const unsaved = registry().filter(e => e.start > BOOT && live.has(e.id) && e.pid && !recorded.has(e.pid));
     if (unsaved.length) {
       console.log(`\nWARNING: ${unsaved.length} running session(s) may not be saving their transcript ("Transcript saving is off"):`);
@@ -213,14 +219,18 @@ if (cmd === 'list') {
       console.log('  Fix: ask the session for a handoff note (see SKILL.md), /exit it, then `rerun.mjs open <id>`.');
     }
   }
+  if (stale.length) console.log(`\n${plural(stale.length, 'stale registry entry', 'stale registry entries')} hidden (no transcript, or older than ${option('--days', 3)} days). Archive with: rerun.mjs prune`);
   if (!list.length) { console.log('\nNothing to resume: every registered session is running or was closed cleanly.'); process.exit(0); }
   console.log(`\nTo resume: ${list.length}\n`);
+  const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
   for (const c of list) {
     console.log(`* ${c.title}`);
-    console.log(`  id ${c.id}   last active ${when(c.lastTs)}   transcript ${Math.round(c.size / 1e6)} MB   ${c.origin}: ${c.event}`);
+    console.log(`  id ${c.id}`);
+    console.log(`  last active ${when(c.lastTs)} · transcript ${Math.max(1, Math.round(c.size / 1e6))} MB · ${c.event} (${c.origin})`);
     console.log(`  directory ${c.cwd}`);
-    console.log(`  state: ${STATES[c.state]}${c.openTool ? `  [${c.openTool.slice(0, 160)}]` : ''}`);
-    if (c.lastPrompt) console.log(`  last prompt: ${c.lastPrompt.slice(0, 160)}`);
+    console.log(`  state: ${STATES[c.state]}`);
+    if (c.openTool) console.log(`  unfinished tool call: ${cut(c.openTool, 80)}`);
+    if (c.lastPrompt) console.log(`  last prompt: ${cut(c.lastPrompt, 80)}`);
     for (const r of c.repos) console.log(`  repo ${r.top} (${r.branch || 'detached HEAD'}): ${r.changes} uncommitted change(s)`);
     const bad = c.fileStates.filter(f => f.state !== 'ok');
     if (c.fileStates.length) console.log(`  files written in the last hour: ${c.fileStates.length}, ${bad.length ? 'PROBLEMS:' : 'all intact'}`);
@@ -232,28 +242,36 @@ if (cmd === 'list') {
 
 // ---------- open ----------
 
+function wrap(text, width = 88) {
+  const out = [];
+  let line = '';
+  for (const w of text.split(' ')) {
+    if (line && line.length + 1 + w.length > width) { out.push(line); line = w; } else line = line ? `${line} ${w}` : w;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
 function continueNote(c) {
   const bad = c.fileStates.filter(f => f.state !== 'ok');
+  const n = bad.length ? 1 : 0;
   return [
     '# rerun: resuming after an unclean shutdown', '',
-    `This session ("${c.title}") was cut off: ${c.event}. Last activity ${when(c.lastTs)}; the machine started ${when(BOOT)}.`,
-    `State when it stopped: **${STATES[c.state]}**.`,
-    ...(c.openTool ? ['', 'A tool call had no result. It may or may not have run: check its effect before repeating it.', '', '```', c.openTool, '```'] : []),
+    ...wrap(`This session ("${c.title}") was cut off: ${c.event}. Last activity ${when(c.lastTs)}; the machine started ${when(BOOT)}. State when it stopped: **${STATES[c.state]}**.`),
+    ...(c.openTool ? ['', ...wrap('A tool call had no result. It may or may not have run: check its effect before repeating it.'), '', '```', c.openTool, '```'] : []),
     '', '## Files written in the last hour',
     ...(c.fileStates.length ? c.fileStates.map(f => `- ${f.state}: \`${f.file}\``) : ['- none']),
     '', '## Repositories',
     ...(c.repos.length ? c.repos.map(r => `- \`${r.top}\` (${r.branch || 'detached HEAD'}): ${r.changes} uncommitted change(s)`) : ['- none']),
-    '',
-    bad.length ? '**First repair the empty or damaged files** (git, a backup, or the content from this conversation).' : 'The files are intact.',
-    'Check whether the last step completed, tell the user in two or three sentences where the work stopped, then continue.',
-    'Servers, watchers and background jobs started earlier in this session are not running any more; restart only the ones the task still needs.',
+    '', '## Next',
+    ...(bad.length ? wrap('1. Repair the empty or damaged files first (git, a backup, or the content from this conversation).') : []),
+    ...wrap(`${n + 1}. Check whether the last step completed, then tell the user in two or three sentences where the work stopped.`),
+    ...wrap(`${n + 2}. Continue. Servers, watchers and background jobs started earlier in this session are not running any more; restart only the ones the task still needs.`),
     '',
   ].join('\n');
 }
 
-if (cmd === 'open') {
-  const dry = flag('--dry-run');
-  const noContinue = flag('--no-continue');
+function choose() {
   const { list, live } = candidates();
   const chosen = ids.length ? list.filter(c => ids.includes(c.id)) : flag('--all') ? list : [];
   // ids outside the candidate list (for example a session that died before the registry existed): open if not running
@@ -265,13 +283,33 @@ if (cmd === 'open') {
     const a = analyse(tr);
     chosen.push(withFileReport({ id, origin: 'manual', transcript: tr, cwd: resumeDir(tr, a.cwds, os.homedir()), event: 'chosen by hand', ...a }));
   }
+  return { list, live, chosen };
+}
+
+// note <id ...>: print the continue note that `open` would give each session (read-only).
+if (cmd === 'note') {
+  if (!ids.length) { console.log('Usage: rerun.mjs note <session-id> ...'); process.exit(1); }
+  const { chosen } = choose();
+  for (const c of chosen) {
+    const handoff = path.join(P.notes, `${c.id}-handoff.md`);
+    if (fs.existsSync(handoff)) console.log(`(${c.id} will get its handoff note ${handoff})`);
+    else if (!c.state.startsWith('interrupted')) console.log(`(${c.id} ${STATES[c.state]}: it opens without a note)`);
+    else process.stdout.write(continueNote(c));
+  }
+  process.exit(chosen.length ? 0 : 1);
+}
+
+if (cmd === 'open') {
+  const dry = flag('--dry-run');
+  const noContinue = flag('--no-continue');
+  const { list, chosen } = choose();
   if (!chosen.length) { console.log(list.length ? 'Name session ids or pass --all.' : 'Nothing to resume.'); process.exit(list.length && !ids.length ? 1 : 0); }
 
   let launcher = option('--launcher', S.launcher);
   if (launcher === 'auto') launcher = detectLauncher();
   if (!LAUNCHERS.includes(launcher)) { console.log(`Unknown launcher "${launcher}". Use one of: auto, ${LAUNCHERS.join(', ')}.`); process.exit(2); }
 
-  const notes = []; // [path, content, renameFrom?]
+  const notes = []; // { path, content } or { path, renameFrom }
   const items = chosen.map(c => {
     let prompt = null;
     // A handoff note the session wrote itself before /exit (for example because it was not saving its transcript).
@@ -303,16 +341,19 @@ if (cmd === 'open') {
   });
 
   if (dry) {
-    console.log(`Dry run (launcher: ${launcher}). Nothing is written, started or changed.\n`);
-    for (const c of chosen) console.log(`- ${c.title} (${c.id}) in ${c.cwd}${c.handoff ? ', with its handoff note' : c.continued ? ', with a continue note' : ''}`);
-    for (const n of notes) {
-      console.log(`\n--- note ${n.path}${n.renameFrom ? ` (renamed from ${n.renameFrom})` : ''}`);
-      if (n.content) console.log(n.content);
-    }
-    for (const s of plan.scripts) console.log(`\n--- script ${s.path}\n${s.content.replace(/\r\n/g, '\n')}`);
-    console.log('--- commands');
-    for (const st of plan.steps) console.log(formatStep(st));
-    for (const n of plan.notes) console.log(n);
+    console.log(`Dry run (launcher: ${launcher}): nothing is written, started or changed.\n`);
+    console.log('Sessions:');
+    for (const c of chosen) console.log(`  ${c.title} (${c.id.slice(0, 8)}) in ${c.cwd}${c.handoff ? ', with its handoff note' : c.continued ? ', with a continue note' : ''}`);
+    console.log('Would write:');
+    for (const n of notes) console.log(`  ${n.renameFrom ? 'rename' : 'note  '} ${n.path}`);
+    for (const s of plan.scripts) console.log(`  script ${s.path}`);
+    console.log(plan.steps.length ? 'Would run:' : 'Would print:');
+    for (const st of plan.steps) console.log(`  ${formatStep(st)}`);
+    for (const n of plan.notes) console.log(`  ${n}`);
+    if (flag('--verbose')) {
+      for (const n of notes) if (n.content) console.log(`\n--- ${n.path}\n${n.content}`);
+      for (const s of plan.scripts) console.log(`\n--- ${s.path}\n${s.content.replace(/\r\n/g, '\n')}`);
+    } else console.log('\nAdd --verbose to print the notes and scripts.');
     process.exit(0);
   }
 
@@ -321,14 +362,9 @@ if (cmd === 'open') {
   for (const n of notes) n.renameFrom ? fs.renameSync(n.renameFrom, n.path) : fs.writeFileSync(n.path, n.content);
   for (const s of plan.scripts) fs.writeFileSync(s.path, s.content, { mode: 0o755 });
 
-  const env = cleanEnv();
-  for (const st of plan.steps) {
-    log(`launch ${formatStep(st)}`);
-    try {
-      const child = spawn(st.file, st.args, { detached: true, stdio: 'ignore', env, windowsHide: false, windowsVerbatimArguments: !!st.verbatim });
-      child.on('error', e => { console.log(`Could not start ${st.file}: ${e.message}`); process.exitCode = 1; });
-      child.unref();
-    } catch (e) { console.log(`Could not start ${st.file}: ${e.message}`); process.exitCode = 1; }
+  for (const st of plan.steps) log(`launch ${formatStep(st)}`);
+  for (const r of runPlan(plan, { env: cleanEnv() })) {
+    if (!r.ok) { console.log(`Could not run ${r.step.file}: ${r.error}`); process.exitCode = 1; }
   }
   const t0 = Date.now();
   for (const c of chosen) {
@@ -350,7 +386,7 @@ if (cmd === 'open') {
   const hasRecords = fs.existsSync(P.sessions);
   for (let t = 0; t < 60 && ready.size < chosen.length; t += 3) {
     sleep(3000);
-    for (const p of claudeProcesses()) { const id = resumedId(p.cmd); if (id && !isHeadless(p.cmd)) started.add(id); }
+    for (const p of claudeProcesses({ fresh: true })) { const id = resumedId(p.cmd); if (id && !isHeadless(p.cmd)) started.add(id); }
     for (const s of liveRecords()) if (s.sessionId && s.startedAt > t0 - 5000) ready.add(s.sessionId);
     if (!hasRecords && started.size >= chosen.length) break;
     if (t >= 40 && started.size < chosen.length) break;
@@ -395,12 +431,24 @@ if (cmd === 'seed') {
   process.exit(0);
 }
 
-// ---------- forget ----------
+// ---------- prune and forget: the only commands that move registry entries ----------
+
+if (cmd === 'prune') {
+  const { stale } = candidates();
+  for (const s of stale) { archive(s.id, s.why); console.log(`archived: ${s.id} (${s.why})`); }
+  console.log(`Archived ${plural(stale.length, 'stale entry', 'stale entries')}.`);
+  process.exit(0);
+}
 
 if (cmd === 'forget') {
   if (!ids.length) { console.log('Usage: rerun.mjs forget <session-id> ...'); process.exit(1); }
-  for (const id of ids) { archive(id, 'forget'); console.log(`forgotten: ${id}`); }
-  process.exit(0);
+  let missing = 0;
+  for (const id of ids) {
+    if (!fs.existsSync(path.join(P.registry, id + '.json'))) { console.log(`not in the registry: ${id}`); missing++; continue; }
+    archive(id, 'forget');
+    console.log(`forgotten: ${id}`);
+  }
+  process.exit(missing ? 1 : 0);
 }
 
 // ---------- hooks (manual install) ----------
@@ -420,8 +468,10 @@ console.log(`rerun ${VERSION}: bring Claude Code sessions back after a crash.
 
 Usage:
   rerun.mjs list   [--json] [--days N] [--window H] [--scan]
-  rerun.mjs open   <id ...> | --all [--no-continue] [--launcher ${['auto', ...LAUNCHERS].join('|')}] [--dry-run] [--no-wait]
+  rerun.mjs open   <id ...> | --all [--no-continue] [--launcher ${['auto', ...LAUNCHERS].join('|')}] [--dry-run [--verbose]] [--no-wait]
+  rerun.mjs note   <id ...>
   rerun.mjs seed
+  rerun.mjs prune
   rerun.mjs forget <id ...>
   rerun.mjs hooks
 Hooks call: hook-start, hook-end.  Registry: ${P.home}`);

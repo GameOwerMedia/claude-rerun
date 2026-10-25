@@ -67,7 +67,7 @@ test('list reports dead registry entries with state and damaged files', () => {
   } finally { sb.cleanup(); }
 });
 
-test('list skips the current session and archives stale entries', () => {
+test('list skips running sessions, hides stale entries without moving them; prune archives them', () => {
   const sb = sandbox();
   try {
     sb.markInstalledLongAgo();
@@ -78,10 +78,21 @@ test('list skips the current session and archives stale entries', () => {
     const ts = (Date.now() - 10 * 864e5) / 1000;
     const lines = fs.readFileSync(old.file, 'utf8').replace(/"timestamp":"[^"]+"/g, `"timestamp":"${new Date(ts * 1000).toISOString()}"`);
     fs.writeFileSync(old.file, lines);
-    const j = JSON.parse(sb.run(['list', '--json'], { extraEnv: { CLAUDE_CODE_SESSION_ID: cur.id } }).out);
+    const resumed = sb.transcript('reply');
+    sb.register(resumed.id, resumed.file);
+    sb.processes([{ pid: 4321, cmd: `claude --resume ${resumed.id}` }]);
+    const env = { CLAUDE_CODE_SESSION_ID: cur.id };
+    const j = JSON.parse(sb.run(['list', '--json'], { extraEnv: env }).out);
     assert.equal(j.candidates.length, 0);
+    assert.deepEqual(j.stale.map(x => x.id), [old.id]);
+    assert.match(sb.run(['list'], { extraEnv: env }).out, /1 stale registry entry hidden/);
+    assert.equal(sb.run(['open', '--all', '--dry-run', '--launcher', 'print'], { extraEnv: env }).code, 0);
+    assert.ok(!fs.existsSync(path.join(sb.claude, 'rerun', 'archive')), 'list and --dry-run must not archive');
+    assert.ok(fs.existsSync(path.join(sb.registry, old.id + '.json')));
+    assert.match(sb.run(['prune'], { extraEnv: env }).out, /Archived 1 stale entry/);
     assert.ok(fs.existsSync(path.join(sb.claude, 'rerun', 'archive', old.id + '.json')));
     assert.ok(fs.existsSync(path.join(sb.registry, cur.id + '.json')));
+    assert.ok(fs.existsSync(path.join(sb.registry, resumed.id + '.json')));
   } finally { sb.cleanup(); }
 });
 
@@ -110,17 +121,24 @@ test('open --dry-run prints the plan and changes nothing', () => {
       const r = sb.run(['open', '--all', '--dry-run', '--launcher', launcher]);
       assert.equal(r.code, 0, `${launcher}: ${r.err}`);
       assert.match(r.out, /Dry run/);
-      assert.match(r.out, new RegExp(`--resume '?${tool.id}`));
-      assert.match(r.out, /--- note .+\.md/);
-      assert.match(r.out, /A tool call had no result/);
+      assert.match(r.out, new RegExp(`note   .+${tool.id}\\.md`));
+      assert.match(r.out, /script .+\.(sh|cmd)/);
+      if (launcher === 'tmux') assert.match(r.out, /^  tmux new-session -d -s rerun/m);
+      if (launcher === 'wt') assert.match(r.out, /^  wt\.exe -w new new-tab/m);
     }
-    assert.match(sb.run(['open', '--all', '--dry-run', '--launcher', 'tmux']).out, /^tmux new-session -d -s rerun/m);
-    assert.match(sb.run(['open', '--all', '--dry-run', '--launcher', 'wt']).out, /^wt\.exe -w new new-tab/m);
+    const note = sb.run(['note', tool.id, waiting.id]);
+    assert.equal(note.code, 0);
+    assert.match(note.out, /^# rerun: resuming after an unclean shutdown/m);
+    assert.match(note.out, /DAMAGED|MISSING/);
+    assert.match(note.out, new RegExp(`${waiting.id} was waiting for your input: it opens without a note`));
+    const verbose = sb.run(['open', '--all', '--dry-run', '--launcher', 'tmux', '--verbose']).out;
+    assert.match(verbose, /A tool call had no result/);
+    assert.match(verbose, /unset CLAUDECODE CLAUDE_CODE_CHILD_SESSION/);
     assert.ok(!fs.existsSync(path.join(sb.claude, 'rerun', 'notes')));
     assert.ok(!fs.existsSync(path.join(sb.claude, 'rerun', 'launch')));
     assert.equal(fs.readFileSync(path.join(sb.registry, tool.id + '.json'), 'utf8'), before);
     const nc = sb.run(['open', tool.id, '--dry-run', '--launcher', 'print', '--no-continue']).out;
-    assert.ok(!nc.includes('--- note'));
+    assert.ok(!/note   /.test(nc));
     const bad = sb.run(['open', '--all', '--dry-run', '--launcher', 'konsole']);
     assert.equal(bad.code, 2);
   } finally { sb.cleanup(); }
@@ -187,6 +205,9 @@ test('forget archives, hooks prints a settings snippet, help exits 0', () => {
     const w = sb.transcript('waiting');
     sb.register(w.id, w.file);
     assert.match(sb.run(['forget', w.id]).out, /forgotten/);
+    const again = sb.run(['forget', w.id]);
+    assert.equal(again.code, 1);
+    assert.match(again.out, /not in the registry/);
     assert.ok(fs.existsSync(path.join(sb.claude, 'rerun', 'archive', w.id + '.json')));
     const h = sb.run(['hooks']).out;
     const json = JSON.parse(h.slice(h.indexOf('{'), h.lastIndexOf('}') + 1));
